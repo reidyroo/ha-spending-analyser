@@ -60,3 +60,44 @@ class SpendingAnalyserConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user", data_schema=DATA_SCHEMA, errors=errors
         )
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Handle reconfiguration (change Ollama host/port/model)."""
+        errors = {}
+        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        current = entry.data if entry else {}
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_OLLAMA_HOST, default=current.get(CONF_OLLAMA_HOST, DEFAULT_OLLAMA_HOST)): str,
+                vol.Required(CONF_OLLAMA_PORT, default=current.get(CONF_OLLAMA_PORT, DEFAULT_OLLAMA_PORT)): int,
+                vol.Required(CONF_OLLAMA_MODEL, default=current.get(CONF_OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL)): str,
+            }
+        )
+
+        if user_input is not None:
+            try:
+                host  = validate_ollama_host(user_input[CONF_OLLAMA_HOST])
+                port  = validate_port(user_input[CONF_OLLAMA_PORT])
+                model = validate_model_name(user_input[CONF_OLLAMA_MODEL])
+            except ValueError as exc:
+                errors["base"] = "invalid_input"
+                return self.async_show_form(
+                    step_id="reconfigure",
+                    data_schema=schema,
+                    errors=errors,
+                    description_placeholders={"error_detail": str(exc)},
+                )
+
+            reachable = await _test_ollama_connection(host, port)
+            if not reachable:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data={CONF_OLLAMA_HOST: host, CONF_OLLAMA_PORT: port, CONF_OLLAMA_MODEL: model},
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
